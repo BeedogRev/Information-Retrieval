@@ -66,9 +66,9 @@
       - 遍历每篇源文档的正文（不含 title），用正则切出小写字母/汉字/数字词（不去停用词）并按单篇文档去重计数
       - 算 "词 --> 源文档" 粒度 DF
 
-        $$
+        ```math
         \mathrm{IDF}_{\text{div}}(t) = \log\left(\frac{1 + D}{1 + \mathrm{df}_{\text{doc}}(t)}\right) + 1
-        $$
+        ```
 
       - $D$ 是全库总源文档数。 $\mathrm{df}_{\text{doc}}(t)$ 是源文档级
 
@@ -94,37 +94,37 @@
   - 查缓存 & 算统计量: 先查缓存，没有命中就算**全库平均文档长 avgdl** 以及 **OR 表达式里每个词的 IDF**
     - O(1) 读 FTS5 维护的全局计数器，得：
 
-      $$
+      ```math
       \text{avgdl} = \frac{\text{全表所有 Chunk 的 title + heading + body 总词元数}}{\text{全表总 Chunk 数}}
-      $$
+      ```
 
     - 算每个词项的 Chunk 级 IDF，直接扫 FTS5 倒排表计算该词在 title/heading/body 三列任意命中的 chunk 数量之和 n
 
-      $$
+      ```math
       \mathrm{IDF} = \max\left(10^{-6}, \ln\left(\frac{N - n_{\text{hit}} + 0.5}{n_{\text{hit}} + 0.5}\right)\right)
-      $$
+      ```
 
     - 将 avgdl 与各词 IDF 打包缓存在内存
 - 长查询安全剪枝（WAND 加速，可选触发）
 - 计算 BM25 得分，对其中的 TF 进行加权计算，在 chunk_fts 上按 title : heading : body = 2 : 2 : 1
 
-  $$
+  ```math
   \text{BM25}(d) = \sum_{i=1}^{m} \mathrm{IDF}_i \times \frac{f_i \cdot (k_1 + 1)}{f_i + k_1 \cdot \left(1 - b + b \cdot \frac{D}{\text{avgdl}}\right)}
-  $$
+  ```
 
   - 固定超参： $k_1 = 1.2$ ， $b = 0.75$ 。
   - $m$ ：查询表达式中参与打分的词项/短语个数（跳过末尾过滤词 `AND t`）。
   - $f_i$ （列加权词频 TF）：词项 $i$ 在当前 Chunk $d$ 三列中出现次数的加权和：
 
-    $$
+    ```math
     f_i = 2 \cdot \text{tf}_{\text{title}}(i, d) + 2 \cdot \text{tf}_{\text{heading}}(i, d) + 1 \cdot \text{tf}_{\text{body}}(i, d)
-    $$
+    ```
 
   - $\mathrm{IDF}_i$ （Chunk 级逆文档频率）：
 
-    $$
+    ```math
     \mathrm{IDF}_i = \max\left(10^{-6}, \ln\left(\frac{N - n_{\text{hit}}(i) + 0.5}{n_{\text{hit}}(i) + 0.5}\right)\right)
-    $$
+    ```
 
     其中 $N$ 为全库总 Chunk 数， $n_{\text{hit}}(i)$ 为三列任意命中词项 $i$ 的 Chunk 行数（按行去重）。
   - $D$ ：当前 Chunk $d$ 在 `title + heading + body` 三列的总词元数。
@@ -192,17 +192,17 @@
     - 把未挖掉多词名称短语的完整句子 jieba 得到的词集，将原始问题词集的交集词项 IDF 进行累加
     - 若 t 出现在该 Chunk 的多句话中，该 t 统一为这个累加值的最大值
 
-      $$
+      ```math
       g_q(t, d) = \max_{u \in \text{含 } t \text{ 的句子}} \sum_{v \in \mathrm{tok}(u) \cap \mathrm{tok}(q)} I(v)
-      $$
+      ```
 
     - 句子级，该句子内所有词项共用同一个值
 
   - 再算种子权重 $w(d)$ （区间 $[0.5, 1.0]$ ，全 0 时取 0.5）：
 
-    $$
+    ```math
     w(d) = 0.5 + 0.5 \times \frac{\text{jevScore}(d)}{\max \text{jevScore}}
-    $$
+    ```
 
     - Chunk 级，该 Chunk 内所有词项共用同一个值
 
@@ -212,9 +212,9 @@
     - 局部词频增益： $1 + \ln \mathrm{tf}(t, d)$ ，Chunk 级
     - 正文级 BM25 IDF（词项 × 全库 Chunk 级 · 仅 body 单列）：
 
-      $$
+      ```math
       I(t) = \ln\left(1 + \frac{N - \mathrm{df}(t) + 0.5}{\mathrm{df}(t) + 0.5}\right) \quad (N \text{ 为全库总 Chunk 数})
-      $$
+      ```
 
       (注：这是全项目 3 套 IDF 中用于正文激活的，既区别于离线源文档级平滑 IDF diversity_idf，也区别于 sag_stats 的三列检索原生 BM25 IDF)
 
@@ -229,9 +229,9 @@
 - 算综合分 --> 跨种子去重取最大 --> 排序截 top20
   - 算单个种子里的词项综合分
 
-    $$
+    ```math
     \text{score}(t, d) = (1 + \ln \mathrm{tf}(t, d)) \cdot I(t) \cdot (1 + g_q(t, d)) \cdot w(d)
-    $$
+    ```
 
   - 跨种子合并，某个词如果多个种子有得分，取得分最大值
 
@@ -264,9 +264,9 @@
       - （avgdl 公式上面有，不重复写了）
       - 遍历每个词，计算第 i 个词语在三列任意命中的 chunk 数 $n_{\text{hit}}$ ，代入：
 
-        $$
+        ```math
         \mathrm{IDF} = \max\left(10^{-6}, \ln\left(\frac{N - n_{\text{hit}} + 0.5}{n_{\text{hit}} + 0.5}\right)\right)
-        $$
+        ```
 
       - 打包缓存，下面 20 次查询时用到的这两个值使用缓存
   - 20 个桥接词各自独立跑一次 BM25 检索（排除 `seen`，即 Hop 0 已评过的 100 个 Chunk；按 `ranking` 统一口径打分），每个词各取前 100 个 Chunk，得到 20 份独立列表
@@ -311,15 +311,15 @@
         - ...
       - 先定 2 篇 Chunk，再把这 2 篇的所有共有词 `v_i[词] × v_j[词]` 乘完加起来，算出这 1 对的 $\cos(v_i, v_j)$ ，比如 Chunk 0 和 Chunk 1：
 
-        $$
+        ```math
         \cos(v_0, v_1) = \underbrace{0.6 \times 0.6}_{\text{battle}} + \underbrace{0.8 \times 0.7}_{\text{qurah}} + \underbrace{0 \times 0.39}_{\text{naval}} = \mathbf{0.92}
-        $$
+        ```
 
       - 再乘上两篇各自的 `jev_score`，填进 $10 \times 10$ 表的第 (0, 1) 格：
 
-        $$
+        ```math
         \text{kernel}[0][1] = \text{jevScore}_0 \times \text{jevScore}_1 \times 0.92
-        $$
+        ```
 
       - 把 10 个 Chunk 两两配对（共 $10 \times 10$ 对）各算一遍， $10 \times 10$ 核矩阵填满
     - 下面的排序思想是，每选出 1 篇，把剩下所有段落里“跟已选段落重复的那部分内容”砍掉，再从“剩下的新信息量”里挑最大的当下一名
@@ -328,15 +328,15 @@
       - 第一轮，选出第一名 winner_0，挑 residuals 最大的当第一名，必然是原本 jev_score 最高的
         - 对剩下的每根箭头 i，算出它在第一名方向上的投影长度（相当于底边）
 
-          $$
+          ```math
           p_{i,0} = \frac{\text{两根箭头的点积}}{\text{winner}_0 \text{ 的长度}} = \frac{\text{kernel}[\text{winner}_0][i]}{\sqrt{\text{residuals}[\text{winner}_0]}}
-          $$
+          ```
 
         - 勾股定理砍掉这段投影，更新剩余高度平方
 
-          $$
+          ```math
           \text{新 residuals}[i] = \text{旧 residuals}[i] - p_{i,0}^2
-          $$
+          ```
 
       - 第二轮，从剩下的 9 个里挑 residuals 最大的当第二名 winner_1
         - winner_1 已经砍掉了第一条轴上的投影，剩下的跟第一条轴 90° 垂直，作为第二条正交坐标轴
