@@ -289,9 +289,9 @@ https://github.com/Zleap-AI/SAG-Benchmark
 
     $`\displaystyle \text{kernel}[i][j] = \text{jevScore}_i \times \text{jevScore}_j \times \cos(v_i, v_j)`$
 
-- **第 2 步：循环 10 轮「挑剩余含金量最大 → 扣掉与冠军的重复量」**
-  - **初始含金量**：每篇初始剩余价值取对角线 `residuals[i] = jevScore_i²`
-  - **第 1 轮**：选 `residuals` 最大的当第 1 名 `winner_0`（必为原 Jev 第 1 名），然后对剩下每篇 $i$ 算出跟 `winner_0` 重叠的投影底边 $p_{i,0}$ ，再用勾股定理把 $p_{i,0}^2$ 扣掉（斜边² − 底边² = 垂直边²，即不重复的新干货）：
+- **第 2 步：循环 10 轮「挑剩余含金量最大 → 移出冠军 → 给剩余候选扣重复」**
+  - **初始含金量**：每篇初始剩余价值取对角线 `residuals[i] = jevScore_i²`（初始 10 篇都在剩余候选池中）
+  - **第 1 轮**：从 10 篇里选 `residuals` 最大的当第 1 名 `winner_0`（必为原 Jev 第 1 名）并**移出候选池（不再参选）**，然后对**剩下的 9 篇**各算出跟 `winner_0` 重叠的投影底边 $p_{i,0}$ ，再用勾股定理把 $p_{i,0}^2$ 扣掉（斜边² − 底边² = 垂直边²，即不重复的新干货）：
 
     $`\displaystyle p_{i,0} = \text{jevScore}_i \times \cos(\text{winner}_0, i)`$
 
@@ -299,7 +299,7 @@ https://github.com/Zleap-AI/SAG-Benchmark
 
     *(注：代码里写成 `kernel[winner_0][i] / √residuals[winner_0]`，就是为了把 `kernel` 里多乘进去的冠军分数约掉，与上式完全等价。)*
 
-  - **第 2 ～ 10 轮**：直觉一样——每轮先挑当前 `residuals` 最大的当本轮冠军 `winner_k`；再扣其余候选与 `winner_k` 的重复量时，先把前面几轮已经扣过的投影重叠减掉（用 `coefficients` 记录每轮的 $p$ ），确保**同一块重复语义只扣一次、不重复扣血**：
+  - **第 2 ～ 10 轮**：直觉一样——每轮从**尚未选中的剩余候选池**（9 篇、8 篇……）里，拿**更新后的新 `residuals`** 比大小，挑最大的当本轮冠军 `winner_k` 并移出候选池；再扣其余未选中候选与 `winner_k` 的重复量时，先把前面几轮已经扣过的投影重叠减掉（用 `coefficients` 记录每轮的 $p$ ），确保**同一块重复语义只扣一次、不重复扣血**：
 
     $`\displaystyle p_{i,k} = \frac{\text{kernel}[\text{winner}_k][i] - \sum_{m=0}^{k-1} p_{\text{winner}_k, m} \cdot p_{i, m}}{\sqrt{\text{residuals}[\text{winner}_k]}}`$
 
