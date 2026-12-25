@@ -291,13 +291,15 @@ https://github.com/Zleap-AI/SAG-Benchmark
 
 - **第 2 步：循环 10 轮「挑剩余含金量最大 → 扣掉与冠军的重复量」**
   - **初始含金量**：每篇初始剩余价值取对角线 `residuals[i] = jevScore_i²`
-  - **第 1 轮**：选 `residuals` 最大的当第 1 名 `winner_0`（必为原 Jev 第 1 名），然后对剩下每篇 $i$ 算出与 `winner_0` 的投影长度并扣掉平方：
+  - **第 1 轮**：选 `residuals` 最大的当第 1 名 `winner_0`（必为原 Jev 第 1 名），然后对剩下每篇 $i$ 算出跟 `winner_0` 重叠的投影底边 $p_{i,0}$ ，再用勾股定理把 $p_{i,0}^2$ 扣掉（斜边² − 底边² = 垂直边²，即不重复的新干货）：
 
-    $`\displaystyle p_{i,0} = \frac{\text{kernel}[\text{winner}_0][i]}{\sqrt{\text{residuals}[\text{winner}_0]}} = \text{jevScore}_i \times \cos(\text{winner}_0, i)`$
+    $`\displaystyle p_{i,0} = \text{jevScore}_i \times \cos(\text{winner}_0, i)`$
 
     $`\displaystyle \text{新 residuals}[i] = \text{旧 residuals}[i] - p_{i,0}^2 = \text{jevScore}_i^2 \cdot \left(1 - \cos^2(\text{winner}_0, i)\right)`$
 
-  - **第 2 ～ 10 轮**：每轮先从剩下候选中选当前 `residuals` 最大的作为本轮冠军 `winner_k`；再扣其余候选与 `winner_k` 的重叠时，先减掉之前几轮已经扣过的投影重叠（用 `coefficients` 记录每轮的 $p$ ），确保**同一块重复语义只扣一次、不重复扣血**：
+    *(注：代码里写成 `kernel[winner_0][i] / √residuals[winner_0]`，就是为了把 `kernel` 里多乘进去的冠军分数约掉，与上式完全等价。)*
+
+  - **第 2 ～ 10 轮**：直觉一样——每轮先挑当前 `residuals` 最大的当本轮冠军 `winner_k`；再扣其余候选与 `winner_k` 的重复量时，先把前面几轮已经扣过的投影重叠减掉（用 `coefficients` 记录每轮的 $p$ ），确保**同一块重复语义只扣一次、不重复扣血**：
 
     $`\displaystyle p_{i,k} = \frac{\text{kernel}[\text{winner}_k][i] - \sum_{m=0}^{k-1} p_{\text{winner}_k, m} \cdot p_{i, m}}{\sqrt{\text{residuals}[\text{winner}_k]}}`$
 
