@@ -172,7 +172,8 @@
       $$g_q(t, d) = \max_{u \in \text{含 } t \text{ 的句子}} \sum_{v \in \mathrm{tok}(u) \cap \mathrm{tok}(q)} I(v)$$
     - 句子级，该句子内所有词项共用同一个值
 
-  - 再算种子权重 $w(d)$：$w(d) = 0.5 + 0.5 \times \frac{\text{jevScore}(d)}{\max \text{jevScore}}$（区间 $[0.5, 1.0]$，全 0 时取 0.5）
+  - 再算种子权重 $w(d)$（区间 $[0.5, 1.0]$，全 0 时取 0.5）：
+    $$w(d) = 0.5 + 0.5 \times \frac{\text{jevScore}(d)}{\max \text{jevScore}}$$
     - Chunk 级，该 Chunk 内所有词项共用同一个值
 
   - 逐词过滤：遍历该 Chunk 内的每个词项 t，过滤掉原问题里已经有的词（含完全由原问题旧词拼成的短语）或 df(t) == 0 的词（保证最终 Top-20 全是原问题里没有的新线索）
