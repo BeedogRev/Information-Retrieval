@@ -299,11 +299,15 @@ https://github.com/Zleap-AI/SAG-Benchmark
 
     *(注：代码里写成 `kernel[winner_0][i] / √residuals[winner_0]`，就是为了把 `kernel` 里多乘进去的冠军分数约掉，与上式完全等价。)*
 
-  - **第 2 ～ 10 轮**：直觉一样——每轮从**尚未选中的剩余候选池**（9 篇、8 篇……）里，拿**更新后的新 `residuals`** 比大小，挑最大的当本轮冠军 `winner_k` 并移出候选池；再扣其余未选中候选与 `winner_k` 的重复量时，先把前面几轮已经扣过的投影重叠减掉（用 `coefficients` 记录每轮的 $p$ ），确保**同一块重复语义只扣一次、不重复扣血**：
+  - **第 2 ～ 10 轮（不断更新剩余候选的“剩余价值分”）**：
+    - 每轮从**尚未选中的剩余候选池**（9 篇、8 篇……）里，直接挑**当前剩余价值分（`residuals`）最高**的当本轮冠军 `winner_k`，并移出候选池；
+    - 接着更新池子里其余每篇候选 $i$ 的剩余价值分：算出它和这位新冠军之间**尚未扣过的新重复量**（从两篇总重叠里减掉前几轮已经扣过的部分，避免同一块重复内容被扣两次），把它的平方再从 `residuals[i]` 里扣掉：
 
-    $`\displaystyle p_{i,k} = \frac{\text{kernel}[\text{winner}_k][i] - \sum_{m=0}^{k-1} p_{\text{winner}_k, m} \cdot p_{i, m}}{\sqrt{\text{residuals}[\text{winner}_k]}}`$
+      $`\displaystyle \text{新重复量 } p_{i,k} = \frac{\text{两篇总重叠 } \text{kernel}[\text{winner}_k][i] - \text{前几轮已扣重叠}}{\sqrt{\text{冠军当前剩余价值 } \text{residuals}[\text{winner}_k]}}`$
 
-    $`\displaystyle \text{新 residuals}[i] = \text{旧 residuals}[i] - p_{i,k}^2`$
+      $`\displaystyle \text{更新剩余价值分：新 residuals}[i] = \text{旧 residuals}[i] - p_{i,k}^2`$
+
+    - 剩余候选带着更新后的剩余价值分进入下一轮，重复直到 10 篇全部排完
 
 - **直观数值例子（3 篇简化版）**
   - 假设 Jev 打分：A = `0.90`（初始含金量 `0.81`）、B = `0.85`（`0.72`，与 A 相似度 `0.95`）、C = `0.80`（`0.64`，与 A 相似度 `0.10`）
