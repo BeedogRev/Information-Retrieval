@@ -5,5 +5,5 @@
 
 ## Index
 * [Sag2 多跳检索--无embedding](Sag2/method.md)  pipeline 式梳理版本
-* * [Sag2 多跳检索--无embedding](Sag2/summary.md) 总结版本
+* [Sag2 多跳检索--无embedding](Sag2/summary.md) 总结版本
 
