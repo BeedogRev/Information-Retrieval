@@ -1,5 +1,8 @@
 # SAG2 总流程
 
+## 源码连接
+https://github.com/Zleap-AI/SAG-Benchmark
+
 ## 0、执行总览（粗粒度索引）
 
 **离线建库（零 LLM、零 Embedding）**
