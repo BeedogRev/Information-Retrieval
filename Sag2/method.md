@@ -303,7 +303,7 @@ https://github.com/Zleap-AI/SAG-Benchmark
     - 每轮从**尚未选中的剩余候选池**（9 篇、8 篇……）里，直接挑**当前剩余价值分（`residuals`）最高**的当本轮冠军 `winner_k`，并移出候选池；
     - 接着更新池子里其余每篇候选 $i$ 的剩余价值分：算出它和这位新冠军之间**尚未扣过的新重复量**（从两篇总重叠里减掉前几轮已经扣过的部分，避免同一块重复内容被扣两次），把它的平方再从 `residuals[i]` 里扣掉：
 
-      $`\displaystyle \text{新重复量 } p_{i,k} = \frac{\text{两篇总重叠 } \text{kernel}[\text{winner}_k][i] - \text{前几轮已扣重叠}}{\sqrt{\text{冠军当前剩余价值 } \text{residuals}[\text{winner}_k]}}`$
+      $`\displaystyle \text{新重复量 } p_{i,k} = \frac{\text{jevScore}_{\text{winner}_k} \times \text{jevScore}_i \times \cos(\text{winner}_k, i) - \text{前几轮已扣重叠}}{\sqrt{\text{冠军当前剩余价值 } \text{residuals}[\text{winner}_k]}}`$
 
       $`\displaystyle \text{更新剩余价值分：新 residuals}[i] = \text{旧 residuals}[i] - p_{i,k}^2`$
 
