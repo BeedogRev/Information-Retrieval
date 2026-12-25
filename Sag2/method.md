@@ -273,44 +273,40 @@ https://github.com/Zleap-AI/SAG-Benchmark
     - final[:10] 本地 DPP，10 个进行内部重排
     - final[10:] 原封不动拼接回去
 ### 在线9-本地dpp重排与输出
-- DPP(Determinantal Point Process) 重排
+- **定位与作用**：DPP（Determinantal Point Process，行列式点过程）是一种**零模型开销的本地多样性 Rerank**（< 1ms，仅对 Top-10 内部重排，不换人、第 1 名永远不动）
+  - **为什么需要**：Jev 是单点独立打分（Pointwise），多跳场景下容易把讲「第 1 跳」的几篇雷同段落全排在 Top-3，把讲「第 2 跳」的关键段落挤出前排；DPP 把重复段落往后压、把互补的多跳证据往前顶，提升 Top-2 ~ Top-5 的完整证据链覆盖率
 
-    - 总流程概况
-      - 建内容向量：把前 10 个 Chunk 各自用简单正则切词，结合离线 `diversity_idf` 算词权重并做 L2 归一化
-      - 填 $10 \times 10$ 核矩阵：10 个 Chunk 两两配对，共有词权重相乘求和得到余弦相似度，再乘上各自 `jev_score` 填入 $10 \times 10$ 对称表；对角线 `jev_score²` 作为每篇的初始“剩余价值”
-      - 循环 10 轮「先选最大 $\to$ 再扣重复」：
-        - 每轮直接从剩下候选中选**当前剩余价值最大**的作为本轮冠军（第 1 轮必选原第 1 名）
-        - 再把剩下所有候选里**与刚选出冠军重复的信息量**（在新正交方向上的投影平方）扣掉——越重复的扣得越狠，互补的几乎不扣——供下一轮继续挑人
-      - 拼回输出：重排后的前 10 名拼回原封不动的第 11～100 名，返回完整的 100 个 Chunk
+- **第 1 步：前 10 个 Chunk 转成单位 TF-IDF 词向量 & 填两两缓存表**
+  - 对每个 Chunk 正文 `content` 用简单正则 `diversity_tokens`（小写字母/汉字/数字，不走改良版 jieba，不去停用词）统计词频 `tf`
+  - 结合离线预存的 `diversity_idf`（文档级平滑 IDF，越罕见越关键的词权重越高）逐词算权重： $(1 + \ln \text{tf}) \times \mathrm{IDF}_{\text{div}}(\text{词})$
+  - 对该 Chunk 内所有词权重做 L2 归一化，得到单位向量 `{词: 归一化权重}`：
+    - 例：Chunk 0（ $v_0$ ）：`{"battle": 0.6, "qurah": 0.8}`；Chunk 1（ $v_1$ ）：`{"battle": 0.6, "qurah": 0.7, "naval": 0.39}`
+  - 10 个 Chunk 两两配对，把共有词权重相乘再相加算出余弦相似度 $\cos(v_i, v_j)$ ：
 
-    - 前 10 个 Chunk 各自转换为单位 TF- IDF 向量
-      - 每个 Chunk 正文 content，用简单正则 diversity_tokens（小写字母/汉字/数字，不走改良版 jieba，不去停用词）统计词频 tf
-      - 用离线预存的 diversity_idf 算每个词的权重： $(1 + \ln \text{tf}) \times \mathrm{IDF}_{\text{div}}(\text{词})$
-      - 对 chunk 内词项做 L2 归一化，得到单位向量， 每个 Chunk 是一张 {词: 归一化权重} 字典
-        - Chunk 0（ $v_0$ ）：{"battle": 0.6, "qurah": 0.8}
-        - Chunk 1（ $v_1$ ）：{"battle": 0.6, "qurah": 0.7, "naval": 0.39}
-        - ...
-      - 先定 2 篇 Chunk，再把这 2 篇的所有共有词 `v_i[词] × v_j[词]` 乘完加起来，算出这 1 对的 $\cos(v_i, v_j)$ ，比如 Chunk 0 和 Chunk 1：
+    $`\displaystyle \cos(v_0, v_1) = \underbrace{0.6 \times 0.6}_{\text{battle}} + \underbrace{0.8 \times 0.7}_{\text{qurah}} + \underbrace{0 \times 0.39}_{\text{naval}} = \mathbf{0.92}`$
 
-        $`\displaystyle \cos(v_0, v_1) = \underbrace{0.6 \times 0.6}_{\text{battle}} + \underbrace{0.8 \times 0.7}_{\text{qurah}} + \underbrace{0 \times 0.39}_{\text{naval}} = \mathbf{0.92}`$
+  - 再乘上两篇各自的 `jev_score`，预先填入 $10 \times 10$ 对称表（本质只是提前算好的“两两点积缓存表”，后续循环直接查表，无需矩阵求逆或特征分解）：
 
-      - 再乘上两篇各自的 `jev_score`，填进 $10 \times 10$ 表的第 (0, 1) 格：
+    $`\displaystyle \text{kernel}[i][j] = \text{jevScore}_i \times \text{jevScore}_j \times \cos(v_i, v_j)`$
 
-        $`\displaystyle \text{kernel}[0][1] = \text{jevScore}_0 \times \text{jevScore}_1 \times 0.92`$
+- **第 2 步：循环 10 轮「挑剩余含金量最大 → 扣掉与冠军的重复量」**
+  - **初始含金量**：每篇初始剩余价值取对角线 `residuals[i] = jevScore_i²`
+  - **第 1 轮**：选 `residuals` 最大的当第 1 名 `winner_0`（必为原 Jev 第 1 名），然后对剩下每篇 $i$ 算出与 `winner_0` 的投影长度并扣掉平方：
 
-      - 把 10 个 Chunk 两两配对（共 $10 \times 10$ 对）各算一遍， $10 \times 10$ 核矩阵填满
-    - 下面的排序思想是，每选出 1 篇，把剩下所有段落里“跟已选段落重复的那部分内容”砍掉，再从“剩下的新信息量”里挑最大的当下一名
-      - 初始状态：每根箭头的“剩余高度平方” residuals[i] = 它原始长度的平方 jev_score_i^2（核矩阵对角线）
+    $`\displaystyle p_{i,0} = \frac{\text{kernel}[\text{winner}_0][i]}{\sqrt{\text{residuals}[\text{winner}_0]}} = \text{jevScore}_i \times \cos(\text{winner}_0, i)`$
 
-      - 第一轮，选出第一名 winner_0，挑 residuals 最大的当第一名，必然是原本 jev_score 最高的
-        - 对剩下的每根箭头 i，算出它在第一名方向上的投影长度（相当于底边）
+    $`\displaystyle \text{新 residuals}[i] = \text{旧 residuals}[i] - p_{i,0}^2 = \text{jevScore}_i^2 \cdot \left(1 - \cos^2(\text{winner}_0, i)\right)`$
 
-          $`\displaystyle p_{i,0} = \frac{\text{两根箭头的点积}}{\text{winner}_0 \text{ 的长度}} = \frac{\text{kernel}[\text{winner}_0][i]}{\sqrt{\text{residuals}[\text{winner}_0]}}`$
+  - **第 2 ～ 10 轮**：每轮先从剩下候选中选当前 `residuals` 最大的作为本轮冠军 `winner_k`；再扣其余候选与 `winner_k` 的重叠时，先减掉之前几轮已经扣过的投影重叠（用 `coefficients` 记录每轮的 $p$ ），确保**同一块重复语义只扣一次、不重复扣血**：
 
-        - 勾股定理砍掉这段投影，更新剩余高度平方
+    $`\displaystyle p_{i,k} = \frac{\text{kernel}[\text{winner}_k][i] - \sum_{m=0}^{k-1} p_{\text{winner}_k, m} \cdot p_{i, m}}{\sqrt{\text{residuals}[\text{winner}_k]}}`$
 
-          $`\displaystyle \text{新 residuals}[i] = \text{旧 residuals}[i] - p_{i,0}^2`$
+    $`\displaystyle \text{新 residuals}[i] = \text{旧 residuals}[i] - p_{i,k}^2`$
 
-      - 第二轮，从剩下的 9 个里挑 residuals 最大的当第二名 winner_1
-        - winner_1 已经砍掉了第一条轴上的投影，剩下的跟第一条轴 90° 垂直，作为第二条正交坐标轴
-        - 算剩下 9 根箭头 i 在第 2 条坐标轴上的投影长度
+- **直观数值例子（3 篇简化版）**
+  - 假设 Jev 打分：A = `0.90`（初始含金量 `0.81`）、B = `0.85`（`0.72`，与 A 相似度 `0.95`）、C = `0.80`（`0.64`，与 A 相似度 `0.10`）
+  - 第 1 轮选 A 为第 1 名 $\to$ 扣重复后：B 暴跌为 `0.72 × (1 - 0.95²) ≈ 0.07`，C 几乎不掉血 `0.64 × (1 - 0.10²) ≈ 0.63`
+  - 第 2 轮 C（`0.63`）反超 B（`0.07`）当第 2 名，最终输出顺序从 `[A, B, C]` 重排为 `[A, C, B]`
+
+- **第 3 步：拼回输出**
+  - 重排后的前 10 名拼回原封不动的第 11～100 名，返回完整 Top-100（下游评测时再按 `source_id` 去重映射回唯一源文档/源段落，按需截取 Top-k）
