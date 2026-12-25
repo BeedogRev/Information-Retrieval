@@ -66,7 +66,7 @@
       - 遍历每篇源文档的正文（不含 title），用正则切出小写字母/汉字/数字词（不去停用词）并按单篇文档去重计数
       - 算 "词 --> 源文档" 粒度 DF
         $$\mathrm{IDF}_{\text{div}}(t) = \log\left(\frac{1 + D}{1 + \mathrm{df}_{\text{doc}}(t)}\right) + 1$$
-      - $D$ 是全库总源文档数。$\mathrm{df}_{\text{doc}}(t)$ 是源文档级
+      - $D$ 是全库总源文档数。 $\mathrm{df}_{\text{doc}}(t)$ 是源文档级
 
 ### 离线5-查询引擎热身
 - 开启 SQLite 2GB 内存映射，把 .sqlite 索引文件映射到内存
@@ -98,18 +98,18 @@
 
   $$\text{BM25}(d) = \sum_{i=1}^{m} \mathrm{IDF}_i \times \frac{f_i \cdot (k_1 + 1)}{f_i + k_1 \cdot \left(1 - b + b \cdot \frac{D}{\text{avgdl}}\right)}$$
 
-  - 固定超参：$k_1 = 1.2$，$b = 0.75$。
-  - $m$：查询表达式中参与打分的词项/短语个数（跳过末尾过滤词 `AND t`）。
-  - $f_i$（列加权词频 TF）：词项 $i$ 在当前 Chunk $d$ 三列中出现次数的加权和：
+  - 固定超参： $k_1 = 1.2$ ， $b = 0.75$ 。
+  - $m$ ：查询表达式中参与打分的词项/短语个数（跳过末尾过滤词 `AND t`）。
+  - $f_i$ （列加权词频 TF）：词项 $i$ 在当前 Chunk $d$ 三列中出现次数的加权和：
     $$f_i = 2 \cdot \text{tf}_{\text{title}}(i, d) + 2 \cdot \text{tf}_{\text{heading}}(i, d) + 1 \cdot \text{tf}_{\text{body}}(i, d)$$
-  - $\mathrm{IDF}_i$（Chunk 级逆文档频率）：
+  - $\mathrm{IDF}_i$ （Chunk 级逆文档频率）：
     $$\mathrm{IDF}_i = \max\left(10^{-6}, \ln\left(\frac{N - n_{\text{hit}}(i) + 0.5}{n_{\text{hit}}(i) + 0.5}\right)\right)$$
-    其中 $N$ 为全库总 Chunk 数，$n_{\text{hit}}(i)$ 为三列任意命中词项 $i$ 的 Chunk 行数（按行去重）。
-  - $D$：当前 Chunk $d$ 在 `title + heading + body` 三列的总词元数。
-  - $\text{avgdl}$：全库平均每个 Chunk 三列的词元数。
+    其中 $N$ 为全库总 Chunk 数， $n_{\text{hit}}(i)$ 为三列任意命中词项 $i$ 的 Chunk 行数（按行去重）。
+  - $D$ ：当前 Chunk $d$ 在 `title + heading + body` 三列的总词元数。
+  - $\text{avgdl}$ ：全库平均每个 Chunk 三列的词元数。
 - 取 top100 进入候选池，并取三个列字段内容
 - 记平局备用分 + 锁定 5 个锚点
-  - 按初始 BM25 名次，记首次检索倒数排名分 `fusion_score` $= \frac{1}{61 + \text{rank}}$（`rank` 从 0 计数），作为后续打分平局后的判断分数
+  - 按初始 BM25 名次，记首次检索倒数排名分 `fusion_score` $= \frac{1}{61 + \text{rank}}$ （`rank` 从 0 计数），作为后续打分平局后的判断分数
   - 锁定 BM25 前 5 个 Chunk，后续每轮都保送进评审池，防止多跳跑偏
 
     - 待 Jev 打分池（pool） = protected（Hop 0 BM25 前 5 锚点） + carried（历史高分种子） + candidates（本轮新召回候选）
@@ -166,20 +166,20 @@
 - 将该 Chunk 内所有句子的词摊开，计算每个词在该 chunk 之内的局部词频 TF（包括多词名称短语和普通词元）
 - 补查 DF，对新抽出的多词名称短语补全局 chunk 级别的 DF
 - 每个种子（本质还是chunk）内打分：
-  - 先算句级原问题关联度 $g_q(t, d)$（此时未过滤旧词，用完整原句与原问题求交集，旧词充当定位灯塔，判断词项 t 所在的句子和原问题有多贴合）
+  - 先算句级原问题关联度 $g_q(t, d)$ （此时未过滤旧词，用完整原句与原问题求交集，旧词充当定位灯塔，判断词项 t 所在的句子和原问题有多贴合）
     - 把未挖掉多词名称短语的完整句子 jieba 得到的词集，将原始问题词集的交集词项 IDF 进行累加
     - 若 t 出现在该 Chunk 的多句话中，该 t 统一为这个累加值的最大值
       $$g_q(t, d) = \max_{u \in \text{含 } t \text{ 的句子}} \sum_{v \in \mathrm{tok}(u) \cap \mathrm{tok}(q)} I(v)$$
     - 句子级，该句子内所有词项共用同一个值
 
-  - 再算种子权重 $w(d)$（区间 $[0.5, 1.0]$，全 0 时取 0.5）：
+  - 再算种子权重 $w(d)$ （区间 $[0.5, 1.0]$ ，全 0 时取 0.5）：
     $$w(d) = 0.5 + 0.5 \times \frac{\text{jevScore}(d)}{\max \text{jevScore}}$$
     - Chunk 级，该 Chunk 内所有词项共用同一个值
 
   - 逐词过滤：遍历该 Chunk 内的每个词项 t，过滤掉原问题里已经有的词（含完全由原问题旧词拼成的短语）或 df(t) == 0 的词（保证最终 Top-20 全是原问题里没有的新线索）
 
   - 对通过过滤的新词计算词频增益与正文级 IDF：
-    - 局部词频增益：$1 + \ln \mathrm{tf}(t, d)$，Chunk 级
+    - 局部词频增益： $1 + \ln \mathrm{tf}(t, d)$ ，Chunk 级
     - 正文级 BM25 IDF（词项 × 全库 Chunk 级 · 仅 body 单列）：
       $$I(t) = \ln\left(1 + \frac{N - \mathrm{df}(t) + 0.5}{\mathrm{df}(t) + 0.5}\right) \quad (N \text{ 为全库总 Chunk 数})$$
       (注：这是全项目 3 套 IDF 中用于正文激活的，既区别于离线源文档级平滑 IDF diversity_idf，也区别于 sag_stats 的三列检索原生 BM25 IDF)
@@ -224,7 +224,7 @@
     - FTS5 拆解 ranking 的全部短语项，拆成 nPhrase 个双引号短语项，如20个扩展词 + 5 个原问题词 = 25 项
     - 算两个值，一个全表 avgdl，一个 BM25 IDF
       - （avgdl 公式上面有，不重复写了）
-      - 遍历每个词，计算第 i 个词语在三列任意命中的 chunk 数 $n_{\text{hit}}$，代入：
+      - 遍历每个词，计算第 i 个词语在三列任意命中的 chunk 数 $n_{\text{hit}}$ ，代入：
         $$\mathrm{IDF} = \max\left(10^{-6}, \ln\left(\frac{N - n_{\text{hit}} + 0.5}{n_{\text{hit}} + 0.5}\right)\right)$$
       - 打包缓存，下面 20 次查询时用到的这两个值使用缓存
   - 20 个桥接词各自独立跑一次 BM25 检索（排除 `seen`，即 Hop 0 已评过的 100 个 Chunk；按 `ranking` 统一口径打分），每个词各取前 100 个 Chunk，得到 20 份独立列表
@@ -262,12 +262,12 @@
 
     - 前 10 个 Chunk 各自转换为单位 TF- IDF 向量
       - 每个 Chunk 正文 content，用简单正则 diversity_tokens（小写字母/汉字/数字，不走改良版 jieba，不去停用词）统计词频 tf
-      - 用离线预存的 diversity_idf 算每个词的权重：$(1 + \ln \text{tf}) \times \mathrm{IDF}_{\text{div}}(\text{词})$
+      - 用离线预存的 diversity_idf 算每个词的权重： $(1 + \ln \text{tf}) \times \mathrm{IDF}_{\text{div}}(\text{词})$
       - 对 chunk 内词项做 L2 归一化，得到单位向量， 每个 Chunk 是一张 {词: 归一化权重} 字典
-        - Chunk 0（$v_0$）：{"battle": 0.6, "qurah": 0.8}
-        - Chunk 1（$v_1$）：{"battle": 0.6, "qurah": 0.7, "naval": 0.39}
+        - Chunk 0（ $v_0$ ）：{"battle": 0.6, "qurah": 0.8}
+        - Chunk 1（ $v_1$ ）：{"battle": 0.6, "qurah": 0.7, "naval": 0.39}
         - ...
-      - 先定 2 篇 Chunk，再把这 2 篇的所有共有词 `v_i[词] × v_j[词]` 乘完加起来，算出这 1 对的 $\cos(v_i, v_j)$，比如 Chunk 0 和 Chunk 1：
+      - 先定 2 篇 Chunk，再把这 2 篇的所有共有词 `v_i[词] × v_j[词]` 乘完加起来，算出这 1 对的 $\cos(v_i, v_j)$ ，比如 Chunk 0 和 Chunk 1：
         $$\cos(v_0, v_1) = \underbrace{0.6 \times 0.6}_{\text{battle}} + \underbrace{0.8 \times 0.7}_{\text{qurah}} + \underbrace{0 \times 0.39}_{\text{naval}} = \mathbf{0.92}$$
       - 再乘上两篇各自的 `jev_score`，填进 $10 \times 10$ 表的第 (0, 1) 格：
         $$\text{kernel}[0][1] = \text{jevScore}_0 \times \text{jevScore}_1 \times 0.92$$
