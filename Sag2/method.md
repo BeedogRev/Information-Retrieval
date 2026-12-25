@@ -13,7 +13,7 @@
 1. [**Query 预处理**](#在线1-查询预处理)：重音别名保守修复 → 改良版 `jieba` 分词去重（前 80 词）→ 拼 FTS5 `OR` 表达式
 2. [**Hop 0 初始召回**](#在线2-hop0初始召回)：BM25 召回原始 Top-100（长查询可选 WAND 剪枝），记平局分并锁定前 5 个保护锚点
 3. [**Hop 0 初评 & 选第 1 批种子**](#在线3-hop0初评与选种)：无上下文送 Jev 打分 → 更新 `seen` 与 `latest` → 排前 10 作为第 1 批种子（`frontier`）
-4. [**Hop 1 词项激活**](#在线4-hop1词项激活)：从 10 个种子正文中切句提词（多词专有名词 + 普通词）、过滤旧词并按 4 因子打分 → 截 Top-20 桥接词
+4. [**Hop 1 词项激活**](#在线4-hop1词项激活)：从 10 个种子正文切句提取候选词（多词名称短语 + 普通词），保留完整句算句级原问题关联度；仅在候选词打分时跳过原问题已有词与 `df=0` 词，按 4 因子跨种子累加 → 截 Top-20 桥接词
 5. [**Hop 1 词项扩展召回**](#在线5-hop1词项扩展召回)：0 命中词两级词表修复 → 20 个词各自独立跑 BM25（排除 `seen`）→ 轮询交错合并凑满 100 个新候选
 6. [**Hop 1 带上下文重评 & 选第 2 批种子**](#在线6-hop1重评与选种)：`5 锚点 + 10 老种子 + 100 新候选` 送 Jev（上下文为 `10 老种子 + 前 10 新候选`）→ 更新 `seen` 与 `latest` → 跳过老种子顺延取前 10 新种子
 7. [**Hop 2 二次扩展召回**](#在线7-hop2二次扩展召回)：拿 Hop 1 的 10 个新种子重复「提 Top-20 词 → 修复 → 20 路 BM25 → 交错合并出 100 个新候选」
@@ -60,15 +60,15 @@
     - 离线平滑 IDF，文档级别，仅在本地 DPP 多样性重排使用
       - 遍历每篇源文档的正文（不含 title），用正则切出小写字母/汉字/数字词（不去停用词）并按单篇文档去重计数
       - 算 "词 --> 源文档" 粒度 DF
-        $$\operatorname{IDF}_{\text{div}}(t) = \log\!\left(\frac{1 + D}{1 + \operatorname{df}_{\text{doc}}(t)}\right) + 1$$
-      - $D$ 是全库总源文档数。$\operatorname{df}_{\text{doc}}(t)$ 是源文档级
+        $$\mathrm{IDF}_{\text{div}}(t) = \log\!\left(\frac{1 + D}{1 + \mathrm{df}_{\text{doc}}(t)}\right) + 1$$
+      - $D$ 是全库总源文档数。$\mathrm{df}_{\text{doc}}(t)$ 是源文档级
 
 ### 离线5-查询引擎热身
 - 开启 SQLite 2GB 内存映射，把 .sqlite 索引文件映射到内存
   - 把 aliases 编译成正则表达式，属于关键词匹配质量层面的预处理优化
   - 加载自研 C 语言 BM25 扩展。SQLite FTS5 自带 bm25() 打分函数，但遇到三个问题：
     - 原生 bm25() 每次查询把表达式里所有词 IDF 重新查全库算一遍
-    - 末尾的过滤词 AND t_1 会被重复算分（不准）
+    - 末尾的过滤词 AND `t_1` 会被重复算分（不准）
     - 拿不到逐个词 IDF，长查询剪枝没有依据
 
 ## 二、在线阶段
@@ -85,19 +85,19 @@
   - 查缓存 & 算统计量: 先查缓存，没有命中就算**全库平均文档长 avgdl** 以及 **OR 表达式里每个词的 IDF**
     - O(1) 读 FTS5 维护的全局计数器，得$$\text{avgdl} = \frac{\text{全表所有 Chunk 的 title + heading + body 总词元数}}{\text{全表总 Chunk 数}}$$
     - 算每个词项的 Chunk 级 IDF，直接扫 FTS5 倒排表计算该词在 title/heading/body 三列任意命中的 chunk 数量之和 n
-      $$\operatorname{IDF} = \max\!\left(10^{-6},\; \ln\!\left(\frac{N - n_{\text{hit}} + 0.5}{n_{\text{hit}} + 0.5}\right)\right)$$
+      $$\mathrm{IDF} = \max\!\left(10^{-6},\; \ln\!\left(\frac{N - n_{\text{hit}} + 0.5}{n_{\text{hit}} + 0.5}\right)\right)$$
     - 将 avgdl 与各词 IDF 打包缓存在内存
 - 长查询安全剪枝（WAND 加速，可选触发）
 - 计算 BM25 得分，对其中的 TF 进行加权计算，在 chunk_fts 上按 title : heading : body = 2 : 2 : 1
 
-  $$\text{BM25}(d) = \sum_{i=1}^{m} \operatorname{IDF}_i \times \frac{f_i \cdot (k_1 + 1)}{f_i + k_1 \cdot \left(1 - b + b \cdot \frac{D}{\text{avgdl}}\right)}$$
+  $$\text{BM25}(d) = \sum_{i=1}^{m} \mathrm{IDF}_i \times \frac{f_i \cdot (k_1 + 1)}{f_i + k_1 \cdot \left(1 - b + b \cdot \frac{D}{\text{avgdl}}\right)}$$
 
   - 固定超参：$k_1 = 1.2$，$b = 0.75$。
   - $m$：查询表达式中参与打分的词项/短语个数（跳过末尾过滤词 `AND t`）。
   - $f_i$（列加权词频 TF）：词项 $i$ 在当前 Chunk $d$ 三列中出现次数的加权和：
     $$f_i = 2 \cdot \text{tf}_{\text{title}}(i, d) + 2 \cdot \text{tf}_{\text{heading}}(i, d) + 1 \cdot \text{tf}_{\text{body}}(i, d)$$
-  - $\operatorname{IDF}_i$（Chunk 级逆文档频率）：
-    $$\operatorname{IDF}_i = \max\!\left(10^{-6},\; \ln\!\left(\frac{N - n_{\text{hit}}(i) + 0.5}{n_{\text{hit}}(i) + 0.5}\right)\right)$$
+  - $\mathrm{IDF}_i$（Chunk 级逆文档频率）：
+    $$\mathrm{IDF}_i = \max\!\left(10^{-6},\; \ln\!\left(\frac{N - n_{\text{hit}}(i) + 0.5}{n_{\text{hit}}(i) + 0.5}\right)\right)$$
     其中 $N$ 为全库总 Chunk 数，$n_{\text{hit}}(i)$ 为三列任意命中词项 $i$ 的 Chunk 行数（按行去重）。
   - $D$：当前 Chunk $d$ 在 `title + heading + body` 三列的总词元数。
   - $\text{avgdl}$：全库平均每个 Chunk 三列的词元数。
@@ -152,6 +152,10 @@
     2. chunk_fts 丢了句子边界，这里需要判断句级原问题关联度
   - 多词名称短语（name_phrase）：先正则 NAMES 匹配连续 2 个及以上首字母大写词（同时保留原始大小写 name），再送入改良版 jieba 进行 NFKC、小写等分词流程，并用空格拼为 1 个整体短语
   - 普通词元（word）：上面匹配到的多词名称短语替换为空格，剩余文本送入改良版 jieba 切出普通词元
+  - 两类词的关系与拆分原因（单句内互斥互补，同一词位不会既算短语又被拆成散词）：
+    1. 保护多词实体完整性：进 FTS5 时包双引号做连续短语匹配（如 `"persian gulf"`），避免拆散后引入大量无关噪音
+    2. 查 DF 方式不同：普通词直接读离线预存的 `body` DF；多词短语需在线临时补查 FTS5 `body` 列的短语 DF
+    3. 后续 0 命中修复策略不同：`name_phrase` 保留原始大小写 `name` 供别名正则锚定，且 0 命中时独享「最长标题子串兜底」修复（普通词不走此步）
 
 - 将该 Chunk 内所有句子的词摊开，计算每个词在该 chunk 之内的局部词频 TF（包括多词名称短语和普通词元）
 - 补查 DF，对新抽出的多词名称短语补全局 chunk 级别的 DF
@@ -159,7 +163,7 @@
   - 先算句级原问题关联度 $g_q(t, d)$（此时未过滤旧词，用完整原句与原问题求交集，旧词充当定位灯塔，判断词项 t 所在的句子和原问题有多贴合）
     - 把未挖掉多词名称短语的完整句子 jieba 得到的词集，将原始问题词集的交集词项 IDF 进行累加
     - 若 t 出现在该 Chunk 的多句话中，该 t 统一为这个累加值的最大值
-      $$g_q(t, d) = \max_{u \in \text{含 } t \text{ 的句子}} \sum_{v \in \operatorname{tok}(u) \cap \operatorname{tok}(q)} I(v)$$
+      $$g_q(t, d) = \max_{u \in \text{含 } t \text{ 的句子}} \sum_{v \in \mathrm{tok}(u) \cap \mathrm{tok}(q)} I(v)$$
     - 句子级，该句子内所有词项共用同一个值
 
   - 再算种子权重 $w(d)$：$w(d) = 0.5 + 0.5 \times \frac{\text{seed.jev\_score}}{\max \text{jev\_score}}$（区间 $[0.5, 1.0]$，全 0 时取 0.5）
@@ -168,9 +172,9 @@
   - 逐词过滤：遍历该 Chunk 内的每个词项 t，过滤掉原问题里已经有的词（含完全由原问题旧词拼成的短语）或 df(t) == 0 的词（保证最终 Top-20 全是原问题里没有的新线索）
 
   - 对通过过滤的新词计算词频增益与正文级 IDF：
-    - 局部词频增益：$1 + \ln \operatorname{tf}(t, d)$，Chunk 级
+    - 局部词频增益：$1 + \ln \mathrm{tf}(t, d)$，Chunk 级
     - 正文级 BM25 IDF（词项 × 全库 Chunk 级 · 仅 body 单列）：
-      $$I(t) = \ln\!\left(1 + \frac{N - \operatorname{df}(t) + 0.5}{\operatorname{df}(t) + 0.5}\right) \quad (N \text{ 为全库总 Chunk 数})$$
+      $$I(t) = \ln\!\left(1 + \frac{N - \mathrm{df}(t) + 0.5}{\mathrm{df}(t) + 0.5}\right) \quad (N \text{ 为全库总 Chunk 数})$$
       (注：这是全项目 3 套 IDF 中用于正文激活的，既区别于离线源文档级平滑 IDF diversity_idf，也区别于 sag_stats 的三列检索原生 BM25 IDF)
 
     | 对比项       | ① 离线平滑 IDF (diversity_idf)                   | ② 检索原生 BM25 IDF (sag_stats)                                        | ③ 正文激活 BM25 IDF ($I(t)$)                        |
@@ -183,7 +187,7 @@
 
 - 算综合分 --> 跨种子去重取最大 --> 排序截 top20
   - 算单个种子里的词项综合分
-    $$\text{score}(t, d) = (1 + \ln \operatorname{tf}(t, d)) \cdot I(t) \cdot (1 + g_q(t, d)) \cdot w(d)$$
+    $$\text{score}(t, d) = (1 + \ln \mathrm{tf}(t, d)) \cdot I(t) \cdot (1 + g_q(t, d)) \cdot w(d)$$
   - 跨种子合并，某个词如果多个种子有得分，取得分最大值
 
 - 排序与截断
@@ -214,7 +218,7 @@
     - 算两个值，一个全表 avgdl，一个 BM25 IDF
       - （avgdl 公式上面有，不重复写了）
       - 遍历每个词，计算第 i 个词语在 三列任意命中的 chunk 数 n，代入
-        $$\operatorname{IDF} = \max\!\left(10^{-6},\; \ln\!\left(\frac{N - n_{\text{hit}} + 0.5}{n_{\text{hit}} + 0.5}\right)\right)$$
+        $$\mathrm{IDF} = \max\!\left(10^{-6},\; \ln\!\left(\frac{N - n_{\text{hit}} + 0.5}{n_{\text{hit}} + 0.5}\right)\right)$$
       - 打包缓存，下面 20 次查询时用到的这两个值使用缓存
   - 20 个桥接词各自独立跑一次 BM25 检索（排除 `seen`，即 Hop 0 已评过的 100 个 Chunk；按 `ranking` 统一口径打分），每个词各取前 100 个 Chunk，得到 20 份独立列表
   - 按照桥接词优先级顺序，依次拿 20 份列表的第一名、然后 20 份列表的第二名......按 chunk_id 去重，凑满 100 个为止，并按顺序记上后续打分使用的平局分： $\text{fusion\_score} = \frac{1}{61 + \text{rank}}$
@@ -251,7 +255,7 @@
 
     - 前 10 个 Chunk 各自转换为单位 TF- IDF 向量
       - 每个 Chunk 正文 content，用简单正则 diversity_tokens（小写字母/汉字/数字，不走改良版 jieba，不去停用词）统计词频 tf
-      - 用离线预存的 diversity_idf 算每个词的权重：$(1 + \ln \text{tf}) \times \operatorname{IDF}_{\text{div}}(\text{词})$
+      - 用离线预存的 diversity_idf 算每个词的权重：$(1 + \ln \text{tf}) \times \mathrm{IDF}_{\text{div}}(\text{词})$
       - 对 chunk 内词项做 L2 归一化，得到单位向量， 每个 Chunk 是一张 {词: 归一化权重} 字典
         - Chunk 0（$v_0$）：{"battle": 0.6, "qurah": 0.8}
         - Chunk 1（$v_1$）：{"battle": 0.6, "qurah": 0.7, "naval": 0.39}
