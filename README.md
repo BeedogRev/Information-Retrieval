@@ -13,3 +13,7 @@
 * [MedGraphRAG 三层医学图谱 + U 型检索](MedGraphRAG/method.md)
 * [Structured-AC-Fusion 实体与四元组抽取 + AC 自动机重排](Structured-AC-Fusion/method.md)
 * [Gap-Relation-Retrieval 证据关联建边 + 缺口驱动多轮检索](Gap-Relation-Retrieval/method.md)
+* [HippoRAG 2 实体-段落混合图谱 + 个性化 PageRank 多跳检索](HippoRAG2/method.md)
+* [GAR 语料近邻图自适应重排（打破初召池上限）](GAR/method.md)
+* [LazyGraphRAG 零离线摘要的名词短语共现图按需检索](LazyGraphRAG/method.md)
+* [Baleen ColBERT + 逐跳事实压缩多跳检索](Baleen/method.md)
