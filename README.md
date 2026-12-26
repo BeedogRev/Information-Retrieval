@@ -13,7 +13,6 @@
   * [LazyGraphRAG 零离线摘要的名词短语共现图按需检索](LazyGraphRAG/method.md)
   * [Baleen ColBERT + 逐跳事实压缩多跳检索](Baleen/method.md)
 * [MedGraphRAG 三层医学图谱 + U 型检索](MedGraphRAG/method.md)
-* [Gap-Relation-Retrieval 证据关联建边 + 缺口驱动多轮检索](Gap-Relation-Retrieval/method.md)
 
 ### 二、多向量与过滤向量索引
 * [ColBERT + PLAID 晚交互多向量检索（MaxSim + 残差压缩 + 四阶段剪枝）](ColBERT-PLAID/method.md)
